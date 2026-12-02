@@ -19,6 +19,7 @@
 #     - 不再向终端打印服务端私钥；JSON 校验失败即退出
 #     - 仍同时生成全局代理与国内外分流两套配置
 #     - 提示 Xray-core >= v26.9.8 的 REALITY 会拒绝当前 sing-box 客户端
+#     - WARP 改为一个问题：不使用、ChatGPT+Claude+Apple（默认）、全部流量
 #   v1.0.0  2026-03-17  首个正式版本
 #     - 一键部署 Xray VLESS+Reality 服务端
 #     - Cloudflare WARP 集成 (ChatGPT/Claude/Google/Netflix)
@@ -30,13 +31,14 @@
 #     - 系统依赖自动安装 (apt/yum/dnf，仅支持 systemd 环境)
 #
 # WARP 工作原理:
-#   VPS 上安装 Cloudflare WARP 客户端后，它会在本地开一个
-#   SOCKS5 代理端口 (127.0.0.1:40000)。Xray 服务端配置中
-#   新增一个 "warp" outbound，通过这个 SOCKS5 端口将流量
-#   转发给 Cloudflare 网络。路由规则指定 ChatGPT 和 Claude
-#   相关域名走 warp outbound，其他流量仍然直连 (freedom)。
+#   启用后，VPS 上的 Cloudflare WARP 在本地开一个 SOCKS5 端口
+#   (127.0.0.1:40000)。Xray 增加 "warp" outbound，把流量转给
+#   Cloudflare 网络，避免 VPS IP 被 ChatGPT / Claude 封锁。
+#   - ChatGPT + Claude + Apple：这些域名走 warp，其余直连 (freedom)
+#   - 全部流量：默认出站改为 warp；UDP 探测失败时阻断 UDP，不回退直连
+#   - 不使用：不安装 WARP，全部从 VPS 直连
 #
-#   流量路径:
+#   流量路径（指定域名模式）:
 #     客户端 → Xray(VPS) → WARP SOCKS5 → Cloudflare网络 → 目标网站
 #                         ↘ 其他流量直接出去 (freedom)
 # =============================================================
@@ -270,7 +272,7 @@ while true; do
 done
 
 # =============================================================
-# 交互 — 是否启用 WARP
+# 交互 — WARP（一个问题：不使用 / 指定域名 / 全部流量）
 # =============================================================
 echo ""
 print_line
@@ -279,24 +281,41 @@ echo -e "${DIM}  WARP 可以让指定流量通过 Cloudflare 干净 IP 出去${N
 echo -e "${DIM}  避免 VPS IP 被 ChatGPT / Claude 等服务封锁${NC}"
 print_line
 echo ""
-echo -e "  ${GREEN}1)${NC} 启用 WARP   ${YELLOW}← 推荐：ChatGPT + Claude 走 WARP${NC}"
-echo -e "  ${GREEN}2)${NC} 不启用      ${DIM}所有流量直接从 VPS IP 出去${NC}"
+echo -e "  ${GREEN}1)${NC} 不使用 WARP（全部流量从 VPS 直连，不安装 WARP）"
+echo -e "  ${GREEN}2)${NC} ChatGPT + Claude + Apple 走 WARP，其余直连  ${YELLOW}← 推荐${NC}"
+echo -e "  ${GREEN}3)${NC} 全部流量走 WARP"
 echo ""
 
+WARP_SOCKS_PORT=40000
 while true; do
-    prompt_read $'\033[0;36m请输入选项 [1-2]（直接回车默认启用）: \033[0m' WARP_CHOICE
-    WARP_CHOICE=${WARP_CHOICE:-1}
+    prompt_read $'\033[0;36m请输入选项 [1-3]（直接回车默认 2）: \033[0m' WARP_CHOICE
+    WARP_CHOICE=${WARP_CHOICE:-2}
     case "$WARP_CHOICE" in
-        1) ENABLE_WARP=true;  break ;;
-        2) ENABLE_WARP=false; break ;;
-        *) log_error "无效选项，请输入 1-2" ;;
+        1)
+            ENABLE_WARP=false
+            WARP_ROUTE_MODE=""
+            WARP_SUMMARY="不使用（全部流量从 VPS 直连，不安装 WARP）"
+            break
+            ;;
+        2)
+            ENABLE_WARP=true
+            WARP_ROUTE_MODE="ai"
+            WARP_SUMMARY="ChatGPT + Claude + Apple 走 WARP，其余直连"
+            break
+            ;;
+        3)
+            ENABLE_WARP=true
+            WARP_ROUTE_MODE="all"
+            WARP_SUMMARY="全部流量走 WARP"
+            break
+            ;;
+        *) log_error "无效选项，请输入 1-3" ;;
     esac
 done
+log_info "已选择：${WARP_SUMMARY}"
 
-# 如果启用 WARP，询问 SOCKS5 端口
-WARP_SOCKS_PORT=40000
+# 启用 WARP 时再询问 SOCKS5 端口
 if [ "$ENABLE_WARP" = true ]; then
-    log_info "已选择启用 WARP"
     while true; do
         prompt_read $'\033[0;36mWARP SOCKS5 本地端口（直接回车使用默认 40000）: \033[0m' WARP_PORT_INPUT
         WARP_SOCKS_PORT=${WARP_PORT_INPUT:-40000}
@@ -312,32 +331,6 @@ if [ "$ENABLE_WARP" = true ]; then
             log_error "端口号必须在 1-65535 之间"
         fi
     done
-
-    # 询问需要走 WARP 的服务
-    echo ""
-    echo -e "  ${BOLD}选择需要走 WARP 出口的服务:${NC}"
-    echo ""
-    echo -e "  ${GREEN}1)${NC} ChatGPT + Claude + Apple          ${YELLOW}← 推荐${NC}"
-    echo -e "  ${GREEN}2)${NC} ChatGPT + Claude + Apple + Google"
-    echo -e "  ${GREEN}3)${NC} ChatGPT + Claude + Apple + Google + Netflix"
-    echo -e "  ${GREEN}4)${NC} 全部流量走 WARP                   ${DIM}(所有出站都经过 Cloudflare)${NC}"
-    echo ""
-
-    while true; do
-        prompt_read $'\033[0;36m请输入选项 [1-4]（直接回车默认 1）: \033[0m' WARP_ROUTE_CHOICE
-        WARP_ROUTE_CHOICE=${WARP_ROUTE_CHOICE:-1}
-        case "$WARP_ROUTE_CHOICE" in
-            1) WARP_ROUTE_MODE="ai";       break ;;
-            2) WARP_ROUTE_MODE="ai+google"; break ;;
-            3) WARP_ROUTE_MODE="ai+google+netflix"; break ;;
-            4) WARP_ROUTE_MODE="all";      break ;;
-            *) log_error "无效选项，请输入 1-4" ;;
-        esac
-    done
-    log_info "WARP 路由模式: ${WARP_ROUTE_MODE}"
-else
-    WARP_ROUTE_MODE=""
-    log_info "已选择不启用 WARP"
 fi
 
 # =============================================================
@@ -368,7 +361,7 @@ echo ""
 echo -e "  UUID        : ${GREEN}${INPUT_UUID}${NC}"
 echo -e "  端口        : ${GREEN}${INPUT_PORT}${NC}"
 echo -e "  SNI         : ${GREEN}${INPUT_SNI}${NC}"
-echo -e "  WARP        : ${GREEN}$([ "$ENABLE_WARP" = true ] && echo "启用 (${WARP_ROUTE_MODE})" || echo "未启用")${NC}"
+echo -e "  WARP        : ${GREEN}${WARP_SUMMARY}${NC}"
 echo -e "  客户端配置  : ${GREEN}全平台（iOS / macOS / Android / Windows / Linux）${NC}"
 echo -e "  TLS 指纹    : ${GREEN}iOS=safari，Linux=firefox，其他平台=chrome${NC}"
 echo -e "  路由模式    : ${GREEN}config_<os>_split.json（推荐）${NC}"
@@ -936,32 +929,6 @@ CLAUDE_DOMAINS=(
     "clau.de"
 )
 
-# Google 相关域名（可选）
-GOOGLE_DOMAINS=(
-    "google.com"
-    "googleapis.com"
-    "google.com.hk"
-    "googleusercontent.com"
-    "gstatic.com"
-    "ggpht.com"
-    "googlevideo.com"
-    "youtube.com"
-    "ytimg.com"
-    "gmail.com"
-    "google.co.jp"
-)
-
-# Netflix 相关域名（可选）
-NETFLIX_DOMAINS=(
-    "netflix.com"
-    "netflix.net"
-    "nflxvideo.net"
-    "nflximg.net"
-    "nflximg.com"
-    "nflxext.com"
-    "nflxso.net"
-)
-
 # Apple 相关域名（账号注册 / iCloud / App Store）
 APPLE_DOMAINS=(
     "apple.com"
@@ -979,21 +946,11 @@ build_warp_domain_rules() {
     # 此函数生成 Xray 路由规则中的 domain 数组内容
     local ALL_WARP_DOMAINS=()
 
-    if [ "$ENABLE_WARP" = true ]; then
-        # ChatGPT + Claude + Apple 始终包含（模式 1/2/3 均含 Apple）
+    # 仅「ChatGPT + Claude + Apple」模式使用域名列表。全流量模式不走这份规则。
+    if [ "$ENABLE_WARP" = true ] && [ "$WARP_ROUTE_MODE" = "ai" ]; then
         ALL_WARP_DOMAINS+=("${OPENAI_DOMAINS[@]}")
         ALL_WARP_DOMAINS+=("${CLAUDE_DOMAINS[@]}")
         ALL_WARP_DOMAINS+=("${APPLE_DOMAINS[@]}")
-
-        # 根据选择追加 Google
-        if [[ "$WARP_ROUTE_MODE" == "ai+google" || "$WARP_ROUTE_MODE" == "ai+google+netflix" ]]; then
-            ALL_WARP_DOMAINS+=("${GOOGLE_DOMAINS[@]}")
-        fi
-
-        # 根据选择追加 Netflix
-        if [[ "$WARP_ROUTE_MODE" == "ai+google+netflix" ]]; then
-            ALL_WARP_DOMAINS+=("${NETFLIX_DOMAINS[@]}")
-        fi
     fi
 
     # 输出为 JSON 数组格式
@@ -1798,7 +1755,7 @@ if [ "$ENABLE_WARP" = true ]; then
     echo -e "  SOCKS5 端口 : ${GREEN}127.0.0.1:${WARP_SOCKS_PORT}${NC}"
     echo -e "  WARP 出口IP : ${GREEN}${WARP_IP:-未知}${NC}"
     echo -e "  VPS  原始IP : ${GREEN}${SERVER_IP}${NC}"
-    echo -e "  路由模式    : ${GREEN}${WARP_ROUTE_MODE}${NC}"
+    echo -e "  路由模式    : ${GREEN}${WARP_SUMMARY}${NC}"
     echo ""
     echo -e "  ${CYAN}经过 WARP 的域名:${NC}"
     case "$WARP_ROUTE_MODE" in
@@ -1806,19 +1763,6 @@ if [ "$ENABLE_WARP" = true ]; then
             echo -e "    ${GREEN}✓${NC} ChatGPT (openai.com, chatgpt.com, ...)"
             echo -e "    ${GREEN}✓${NC} Claude  (anthropic.com, claude.ai, ...)"
             echo -e "    ${GREEN}✓${NC} Apple   (apple.com, icloud.com, ...)"
-            ;;
-        ai+google)
-            echo -e "    ${GREEN}✓${NC} ChatGPT (openai.com, chatgpt.com, ...)"
-            echo -e "    ${GREEN}✓${NC} Claude  (anthropic.com, claude.ai, ...)"
-            echo -e "    ${GREEN}✓${NC} Apple   (apple.com, icloud.com, ...)"
-            echo -e "    ${GREEN}✓${NC} Google  (google.com, youtube.com, ...)"
-            ;;
-        ai+google+netflix)
-            echo -e "    ${GREEN}✓${NC} ChatGPT (openai.com, chatgpt.com, ...)"
-            echo -e "    ${GREEN}✓${NC} Claude  (anthropic.com, claude.ai, ...)"
-            echo -e "    ${GREEN}✓${NC} Apple   (apple.com, icloud.com, ...)"
-            echo -e "    ${GREEN}✓${NC} Google  (google.com, youtube.com, ...)"
-            echo -e "    ${GREEN}✓${NC} Netflix (netflix.com, nflxvideo.net, ...)"
             ;;
         all)
             if [ "${WARP_UDP_SUPPORTED:-false}" = true ]; then
