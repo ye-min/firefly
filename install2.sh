@@ -914,6 +914,10 @@ OPENAI_DOMAINS=(
     "featuregates.org"
     "statsigapi.net"
     "identrust.com"
+    "sora.com"
+    "chat.com"
+    # livekit.cloud 是 ChatGPT 实时语音（UDP）。若 WARP UDP 不通，语音可能失败，可删掉此项。
+    "livekit.cloud"
 )
 
 # Claude / Anthropic 相关域名
@@ -927,6 +931,9 @@ CLAUDE_DOMAINS=(
     "cdn.anthropic.com"
     "statsig.anthropic.com"
     "servd-anthropic.b-cdn.net"
+    "claude.com"
+    "claudeusercontent.com"
+    "clau.de"
 )
 
 # Google 相关域名（可选）
