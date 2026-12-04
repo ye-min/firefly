@@ -18,7 +18,7 @@ sudo bash install.sh
 
 ## install2.sh
 
-`install2.sh` 是 `install.sh` 的改进版。协议仍是 VLESS + Reality + XTLS Vision，并且继续为每个系统同时生成全局代理与国内外分流两套配置。WARP 只问一次，三个选项：不使用、ChatGPT + Claude + Apple 走 WARP（直接回车默认）、或全部流量走 WARP。上一节的 `install.sh` 用法不变。卸载脚本仍是 `uninstall.sh`。
+`install2.sh` 是 `install.sh` 的改进版。协议仍是 VLESS + Reality + XTLS Vision，并且继续为每个系统同时生成全局代理与国内外分流两套配置。WARP 只问一次，三个选项：不使用、ChatGPT + Claude + Grok/X + Cursor + Apple 走 WARP（直接回车默认）、或全部流量走 WARP。上一节的 `install.sh` 用法不变。卸载脚本仍是 `uninstall.sh`。
 
 和 `install.sh` 相比，`install2.sh` 会：
 
@@ -27,7 +27,7 @@ sudo bash install.sh
 - 在 sing-box 客户端路由里加入私网直连（`ip_is_private`），避免 TUN 把局域网送进代理。
 - 把 Xray 官方安装器固定到指定 commit 并校验 sha256；导入 Cloudflare WARP 公钥前先核对指纹。不固定、也不降级 Xray-core 本身。
 - 不再把服务端私钥打印到终端。客户端 JSON 校验失败会停止部署。
-- WARP 合并为一个问题：不使用、ChatGPT + Claude + Apple（默认）、或全部流量。不再提供 Google / Netflix 分流选项。
+- WARP 合并为一个问题：不使用、ChatGPT + Claude + Grok/X + Cursor + Apple（默认）、或全部流量。不再提供 Google / Netflix 分流选项。
 
 推荐先下载再执行，便于检查脚本内容：
 
