@@ -20,6 +20,7 @@
 #     - 仍同时生成全局代理与国内外分流两套配置
 #     - 提示 Xray-core >= v26.9.8 的 REALITY 会拒绝当前 sing-box 客户端
 #     - WARP 改为一个问题：不使用、ChatGPT+Claude+Apple（默认）、全部流量
+#     - 默认 WARP 域名增加 Grok/X 与 Cursor
 #   v1.0.0  2026-03-17  首个正式版本
 #     - 一键部署 Xray VLESS+Reality 服务端
 #     - Cloudflare WARP 集成 (ChatGPT/Claude/Google/Netflix)
@@ -33,8 +34,8 @@
 # WARP 工作原理:
 #   启用后，VPS 上的 Cloudflare WARP 在本地开一个 SOCKS5 端口
 #   (127.0.0.1:40000)。Xray 增加 "warp" outbound，把流量转给
-#   Cloudflare 网络，避免 VPS IP 被 ChatGPT / Claude 封锁。
-#   - ChatGPT + Claude + Apple：这些域名走 warp，其余直连 (freedom)
+#   Cloudflare 网络，避免 VPS IP 被 ChatGPT / Claude / Grok 等服务封锁。
+#   - ChatGPT + Claude + Grok/X + Cursor + Apple：这些域名走 warp，其余直连 (freedom)
 #   - 全部流量：默认出站改为 warp；UDP 探测失败时阻断 UDP，不回退直连
 #   - 不使用：不安装 WARP，全部从 VPS 直连
 #
@@ -278,11 +279,11 @@ echo ""
 print_line
 echo -e "${BOLD}  Cloudflare WARP 配置${NC}"
 echo -e "${DIM}  WARP 可以让指定流量通过 Cloudflare 干净 IP 出去${NC}"
-echo -e "${DIM}  避免 VPS IP 被 ChatGPT / Claude 等服务封锁${NC}"
+echo -e "${DIM}  避免 VPS IP 被 ChatGPT / Claude / Grok 等服务封锁${NC}"
 print_line
 echo ""
 echo -e "  ${GREEN}1)${NC} 不使用 WARP（全部流量从 VPS 直连，不安装 WARP）"
-echo -e "  ${GREEN}2)${NC} ChatGPT + Claude + Apple 走 WARP，其余直连  ${YELLOW}← 推荐${NC}"
+echo -e "  ${GREEN}2)${NC} ChatGPT + Claude + Grok/X + Cursor + Apple 走 WARP，其余直连  ${YELLOW}← 推荐${NC}"
 echo -e "  ${GREEN}3)${NC} 全部流量走 WARP"
 echo ""
 
@@ -300,7 +301,7 @@ while true; do
         2)
             ENABLE_WARP=true
             WARP_ROUTE_MODE="ai"
-            WARP_SUMMARY="ChatGPT + Claude + Apple 走 WARP，其余直连"
+            WARP_SUMMARY="ChatGPT + Claude + Grok/X + Cursor + Apple 走 WARP，其余直连"
             break
             ;;
         3)
@@ -929,6 +930,32 @@ CLAUDE_DOMAINS=(
     "clau.de"
 )
 
+# X / Twitter。X 与 Grok 常共用账号，放在同一出口。
+# 若 X 频繁验证，可删除 X_DOMAINS 与 GROK_DOMAINS，改回直连。
+X_DOMAINS=(
+    "x.com"
+    "twitter.com"
+    "twimg.com"
+    "t.co"
+)
+
+# Grok。与 X 共用出口。
+GROK_DOMAINS=(
+    "grok.com"
+    "x.ai"
+)
+
+# Cursor 自有域名，依据官方网络要求（cursor.com/docs/enterprise/network-configuration）。
+# 不含 AWS S3、Azure Blob 等第三方。若 Cursor 变慢，可删除 CURSOR_DOMAINS 改回直连。
+# Xray 的 domain: 会匹配该域名及其全部子域，因此一条即可覆盖 *.cursor.sh 与多级 cursorvm 主机名。
+CURSOR_DOMAINS=(
+    "cursor.com"
+    "cursor.sh"
+    "cursorapi.com"
+    "cursor-cdn.com"
+    "cursorvm.com"
+)
+
 # Apple 相关域名（账号注册 / iCloud / App Store）
 APPLE_DOMAINS=(
     "apple.com"
@@ -946,10 +973,13 @@ build_warp_domain_rules() {
     # 此函数生成 Xray 路由规则中的 domain 数组内容
     local ALL_WARP_DOMAINS=()
 
-    # 仅「ChatGPT + Claude + Apple」模式使用域名列表。全流量模式不走这份规则。
+    # 仅选项 2（WARP_ROUTE_MODE=ai）使用域名列表。全流量模式不走这份规则。
     if [ "$ENABLE_WARP" = true ] && [ "$WARP_ROUTE_MODE" = "ai" ]; then
         ALL_WARP_DOMAINS+=("${OPENAI_DOMAINS[@]}")
         ALL_WARP_DOMAINS+=("${CLAUDE_DOMAINS[@]}")
+        ALL_WARP_DOMAINS+=("${X_DOMAINS[@]}")
+        ALL_WARP_DOMAINS+=("${GROK_DOMAINS[@]}")
+        ALL_WARP_DOMAINS+=("${CURSOR_DOMAINS[@]}")
         ALL_WARP_DOMAINS+=("${APPLE_DOMAINS[@]}")
     fi
 
@@ -1762,6 +1792,8 @@ if [ "$ENABLE_WARP" = true ]; then
         ai)
             echo -e "    ${GREEN}✓${NC} ChatGPT (openai.com, chatgpt.com, ...)"
             echo -e "    ${GREEN}✓${NC} Claude  (anthropic.com, claude.ai, ...)"
+            echo -e "    ${GREEN}✓${NC} Grok / X (grok.com, x.com, x.ai, ...)"
+            echo -e "    ${GREEN}✓${NC} Cursor  (cursor.com, cursor.sh, ...)"
             echo -e "    ${GREEN}✓${NC} Apple   (apple.com, icloud.com, ...)"
             ;;
         all)
